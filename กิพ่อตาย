@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>นักรบแห่งดวงดาว</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Sarabun', sans-serif;
+            background-color: #0d1117;
+            color: #e2e8f0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        .game-container {
+            width: 100%;
+            max-width: 900px;
+            background: #161b22;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+        #gameCanvas {
+            width: 100%;
+            height: 400px;
+            background: #0d1117;
+        }
+        .dashboard, .combat-log {
+            padding: 16px;
+            border-bottom: 1px solid #2d3748;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 16px;
+            text-align: center;
+        }
+        .action-buttons {
+            display: flex;
+            justify-content: center;
+            gap: 16px;
+            padding: 16px;
+        }
+        .btn {
+            padding: 12px 24px;
+            font-weight: 700;
+            border-radius: 9999px;
+            transition: all 0.2s;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+            transform: translateY(0);
+        }
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 8px rgba(0,0,0,0.3);
+        }
+        .btn:active {
+            transform: translateY(0);
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        }
+        .btn-purple {
+            background-color: #a78bfa;
+            color: white;
+        }
+        .btn-red {
+            background-color: #f87171;
+            color: white;
+        }
+        .health-bar-container {
+            width: 100%;
+            height: 10px;
+            background-color: #4a5568;
+            border-radius: 9999px;
+            overflow: hidden;
+        }
+        .health-bar {
+            height: 100%;
+            background-color: #ef4444;
+            transition: width 0.3s ease-in-out;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1 class="text-3xl font-bold text-center text-purple-400 p-4">นักรบแห่งดวงดาว</h1>
+
+        <!-- Player and Enemy Stats -->
+        <div class="dashboard">
+            <div class="stats-grid">
+                <!-- Player Info -->
+                <div class="bg-gray-800 p-4 rounded-xl">
+                    <h2 class="text-lg font-bold text-purple-300">คุณ</h2>
+                    <p>เลเวล: <span id="playerLevel">1</span></p>
+                    <p>พลังชีวิต: <span id="playerHealth">100</span></p>
+                    <p>ประสบการณ์: <span id="playerXP">0</span></p>
+                </div>
+                <!-- Enemy Info -->
+                <div class="bg-gray-800 p-4 rounded-xl col-span-2">
+                    <h2 class="text-lg font-bold text-red-300">ศัตรู: <span id="enemyName"></span></h2>
+                    <div class="flex items-center gap-2 mt-2">
+                        <span>HP:</span>
+                        <div class="health-bar-container">
+                            <div id="enemyHealthBar" class="health-bar"></div>
+                        </div>
+                        <span id="enemyHealthText"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Game Canvas -->
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- Combat Log -->
+        <div class="combat-log h-24 overflow-y-auto bg-gray-900 text-sm text-gray-400">
+            <p id="log"></p>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="action-buttons">
+            <button id="attackBtn" class="btn btn-purple">โจมตีพื้นฐาน</button>
+            <button id="heavyAttackBtn" class="btn btn-red">โจมตีหนัก</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const playerLevelEl = document.getElementById('playerLevel');
+        const playerHealthEl = document.getElementById('playerHealth');
+        const playerXPEl = document.getElementById('playerXP');
+        const enemyNameEl = document.getElementById('enemyName');
+        const enemyHealthBarEl = document.getElementById('enemyHealthBar');
+        const enemyHealthTextEl = document.getElementById('enemyHealthText');
+        const logEl = document.getElementById('log');
+        const attackBtn = document.getElementById('attackBtn');
+        const heavyAttackBtn = document.getElementById('heavyAttackBtn');
+
+        // Game State
+        let player = {
+            level: 1,
+            health: 100,
+            maxHealth: 100,
+            attack: 10,
+            xp: 0,
+            xpToNextLevel: 100,
+            lastAttackTime: 0,
+            attackCooldown: 1000,
+            heavyAttackCooldown: 5000,
+            lastHeavyAttackTime: 0
+        };
+
+        let currentEnemy = null;
+        let enemyAttackInterval = null;
+
+        const enemies = [
+            { name: "ศัตรูต่างดาว", maxHealth: 50, attack: 5, xp: 25 },
+            { name: "หุ่นยนต์ลาดตระเวน", maxHealth: 75, attack: 8, xp: 40 },
+            { name: "ยานรบโบราณ", maxHealth: 150, attack: 15, xp: 75 }
+        ];
+
+        // Functions
+        function logMessage(text) {
+            logEl.innerHTML += `<p>▶ ${text}</p>`;
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        function updateUI() {
+            playerLevelEl.textContent = player.level;
+            playerHealthEl.textContent = `${Math.max(0, player.health)} / ${player.maxHealth}`;
+            playerXPEl.textContent = `${player.xp} / ${player.xpToNextLevel}`;
+
+            if (currentEnemy) {
+                enemyNameEl.textContent = currentEnemy.name;
+                const healthPercentage = (currentEnemy.health / currentEnemy.maxHealth) * 100;
+                enemyHealthBarEl.style.width = `${Math.max(0, healthPercentage)}%`;
+                enemyHealthTextEl.textContent = `${Math.max(0, currentEnemy.health)} / ${currentEnemy.maxHealth}`;
+            } else {
+                enemyNameEl.textContent = "ไม่มี";
+                enemyHealthBarEl.style.width = `0%`;
+                enemyHealthTextEl.textContent = "";
+            }
+        }
+
+        function checkLevelUp() {
+            if (player.xp >= player.xpToNextLevel) {
+                player.level++;
+                player.xp -= player.xpToNextLevel;
+                player.xpToNextLevel = Math.floor(player.xpToNextLevel * 1.5);
+                player.maxHealth = Math.floor(player.maxHealth * 1.2);
+                player.health = player.maxHealth;
+                player.attack += 5;
+                logMessage(`คุณเลเวลอัพ! เป็นเลเวล ${player.level}!`);
+            }
+        }
+
+        function spawnEnemy() {
+            const randomEnemy = enemies[Math.floor(Math.random() * enemies.length)];
+            currentEnemy = { ...randomEnemy, health: randomEnemy.maxHealth };
+            logMessage(`ศัตรูใหม่ปรากฏตัว: ${currentEnemy.name}`);
+            updateUI();
+            
+            // Start enemy's attack loop
+            clearInterval(enemyAttackInterval);
+            enemyAttackInterval = setInterval(() => {
+                enemyAttack();
+            }, 2500); // Enemy attacks every 2.5 seconds
+        }
+
+        function playerAttack(attackType) {
+            const now = Date.now();
+            if (attackType === 'basic') {
+                if (now - player.lastAttackTime < player.attackCooldown) {
+                    logMessage("กำลังรอคูลดาวน์โจมตีพื้นฐาน...");
+                    return;
+                }
+                player.lastAttackTime = now;
+                const damage = player.attack;
+                currentEnemy.health -= damage;
+                logMessage(`คุณโจมตี ${currentEnemy.name} สร้างความเสียหาย ${damage}`);
+            } else if (attackType === 'heavy') {
+                if (now - player.lastHeavyAttackTime < player.heavyAttackCooldown) {
+                    logMessage("กำลังรอคูลดาวน์โจมตีหนัก...");
+                    return;
+                }
+                player.lastHeavyAttackTime = now;
+                const damage = player.attack * 2;
+                currentEnemy.health -= damage;
+                logMessage(`คุณใช้การโจมตีหนัก! สร้างความเสียหาย ${damage}`);
+            }
+            
+            checkCombatEnd();
+            updateUI();
+        }
+
+        function enemyAttack() {
+            if (!currentEnemy || currentEnemy.health <= 0) return;
+
+            const damage = currentEnemy.attack;
+            player.health -= damage;
+            logMessage(`${currentEnemy.name} โจมตีคุณ สร้างความเสียหาย ${damage}`);
+            
+            if (player.health <= 0) {
+                logMessage("คุณพ่ายแพ้! เริ่มต้นการผจญภัยใหม่อีกครั้ง");
+                // Reset game
+                player.health = player.maxHealth;
+                player.xp = 0;
+                player.level = 1;
+                player.attack = 10;
+                player.xpToNextLevel = 100;
+                spawnEnemy();
+            }
+            updateUI();
+        }
+        
+        function checkCombatEnd() {
+            if (currentEnemy && currentEnemy.health <= 0) {
+                logMessage(`คุณเอาชนะ ${currentEnemy.name} ได้!`);
+                player.xp += currentEnemy.xp;
+                checkLevelUp();
+                currentEnemy = null;
+                setTimeout(spawnEnemy, 2000); // Spawn new enemy after 2 seconds
+            }
+        }
+
+        function drawGame() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw space background (simple circles)
+            for (let i = 0; i < 50; i++) {
+                ctx.fillStyle = `rgba(255, 255, 255, ${Math.random()})`;
+                ctx.beginPath();
+                ctx.arc(Math.random() * canvas.width, Math.random() * canvas.height, Math.random() * 2, 0, 2 * Math.PI);
+                ctx.fill();
+            }
+
+            // Draw player as a spaceship emoji
+            ctx.font = '50px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('🚀', canvas.width / 4, canvas.height / 2);
+
+            // Draw enemy as an alien emoji
+            if (currentEnemy) {
+                ctx.fillText('👾', canvas.width * 3 / 4, canvas.height / 2);
+            }
+        }
+        
+        function gameLoop() {
+            drawGame();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Event listeners
+        attackBtn.addEventListener('click', () => playerAttack('basic'));
+        heavyAttackBtn.addEventListener('click', () => playerAttack('heavy'));
+
+        // Start the game
+        window.onload = function() {
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+            logMessage("ยินดีต้อนรับสู่ 'นักรบแห่งดวงดาว'!");
+            logMessage("กดปุ่มเพื่อโจมตีศัตรู!");
+            spawnEnemy();
+            gameLoop();
+        };
+    </script>
+</body>
+</html>
